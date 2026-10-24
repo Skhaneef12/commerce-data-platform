@@ -1,0 +1,50 @@
+# One deployment stage: infrastructure (Terraform) then code (Databricks bundle).
+parameters:
+  - name: env
+    type: string
+  - name: dependsOn
+    type: string
+
+stages:
+  - stage: Deploy_${{ parameters.env }}
+    dependsOn: ${{ parameters.dependsOn }}
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: deploy
+        environment: commerce-${{ parameters.env }}    # approvals + checks live on the environment
+        pool: { vmImage: ubuntu-latest }
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - task: AzureCLI@2
+                  displayName: Terraform plan + apply (${{ parameters.env }})
+                  inputs:
+                    azureSubscription: $(SERVICE_CONNECTION)
+                    scriptType: bash
+                    addSpnToEnvironment: true
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      set -euo pipefail
+                      export ARM_CLIENT_ID=$servicePrincipalId ARM_TENANT_ID=$tenantId
+                      export ARM_USE_OIDC=true ARM_OIDC_TOKEN=$idToken
+                      cd infra/terraform
+                      terraform init -backend-config="key=commerce-${{ parameters.env }}.tfstate" \
+                        -backend-config="resource_group_name=$(TFSTATE_RG)" \
+                        -backend-config="storage_account_name=$(TFSTATE_ACCOUNT)" -backend-config="container_name=tfstate"
+                      terraform plan -input=false -var-file=envs/${{ parameters.env }}.tfvars \
+                        -var="subscription_id=$(AZURE_SUBSCRIPTION_ID)" -out=tfplan
+                      terraform apply -input=false tfplan
+                - task: AzureCLI@2
+                  displayName: Databricks bundle deploy (${{ parameters.env }})
+                  inputs:
+                    azureSubscription: $(SERVICE_CONNECTION)
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      set -euo pipefail
+                      curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | sh
+                      export DATABRICKS_AUTH_TYPE=azure-cli
+                      databricks bundle validate -t ${{ parameters.env }}
+                      databricks bundle deploy -t ${{ parameters.env }}

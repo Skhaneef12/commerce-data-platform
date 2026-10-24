@@ -1,0 +1,58 @@
+# SLO alerting for the commerce data platform. Definitions: docs/slos.md
+# Each alert links the runbook on-call should follow.
+groups:
+  - name: commerce-slo-recording
+    rules:
+      - record: commerce:streaming_freshness_ok
+        expr: max by (table) (commerce_freshness_lag_minutes) <= bool 60
+      - record: commerce:gold_age_hours
+        expr: (time() - commerce_job_last_success_timestamp_seconds{job="build_gold"}) / 3600
+
+  - name: commerce-slo-alerts
+    rules:
+      - alert: StreamingFreshnessSLOBreach
+        expr: max by (table) (commerce_freshness_lag_minutes) > 60
+        for: 5m
+        labels: {severity: page, team: data-engineering}
+        annotations:
+          summary: "{{ $labels.table }} is {{ $value | humanize }} min behind (SLO 60 min)"
+          runbook: docs/runbooks/slo-breach.md
+
+      - alert: GoldTableStale
+        expr: commerce:gold_age_hours > 26
+        for: 10m
+        labels: {severity: page, team: data-engineering}
+        annotations:
+          summary: "Gold layer last built {{ $value | humanize }}h ago (SLO 26h)"
+          runbook: docs/runbooks/pipeline-failure.md
+
+      - alert: DataQualityGateFailed
+        expr: commerce_dq_check_passed{severity="error"} == 0
+        labels: {severity: page, team: data-engineering}
+        annotations:
+          summary: "Blocking DQ check failed: {{ $labels.table }} / {{ $labels.check }}"
+          runbook: docs/runbooks/data-quality-failure.md
+
+      - alert: DataQualityWarning
+        expr: commerce_dq_check_passed{severity="warn"} == 0
+        for: 30m
+        labels: {severity: ticket, team: data-engineering}
+        annotations:
+          summary: "DQ warning: {{ $labels.table }} / {{ $labels.check }}"
+          runbook: docs/runbooks/data-quality-failure.md
+
+      - alert: PipelineJobFailed
+        # Pushgateway keeps the last push; push_time_seconds tells us it is recent.
+        expr: commerce_job_failures_total > 0 and on (job) (time() - push_time_seconds < 3600)
+        labels: {severity: page, team: data-engineering}
+        annotations:
+          summary: "Job {{ $labels.job }} failed in the last hour"
+          runbook: docs/runbooks/pipeline-failure.md
+
+      - alert: StreamingConsumerLagHigh
+        expr: max by (query) (commerce_stream_offsets_behind_latest) > 100000
+        for: 10m
+        labels: {severity: ticket, team: data-engineering}
+        annotations:
+          summary: "Stream {{ $labels.query }} is {{ $value | humanize }} offsets behind Kafka"
+          runbook: docs/runbooks/streaming-lag.md

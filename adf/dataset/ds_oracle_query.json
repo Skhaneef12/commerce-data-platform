@@ -1,0 +1,11 @@
+{
+  "name": "ds_oracle_query",
+  "properties": {
+    "type": "OracleTable",
+    "linkedServiceName": {
+      "referenceName": "ls_oracle_erp",
+      "type": "LinkedServiceReference"
+    },
+    "typeProperties": {}
+  }
+}

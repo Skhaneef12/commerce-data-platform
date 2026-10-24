@@ -1,0 +1,13 @@
+# Datadog Agent check: conf.d/openmetrics.d/conf.yaml
+# Scrapes the same Pushgateway Prometheus uses, so no pipeline code changes are needed.
+instances:
+  - openmetrics_endpoint: http://pushgateway:9091/metrics
+    namespace: commerce
+    metrics:
+      - commerce_.*
+    exclude_labels: [instance]
+logs:
+  - type: docker
+    service: commerce
+    source: python
+    log_processing_rules: []

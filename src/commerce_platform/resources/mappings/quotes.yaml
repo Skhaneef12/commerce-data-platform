@@ -1,0 +1,16 @@
+name: quotes
+description: Sales quotes (pipeline before an order).
+source: bronze.oracle_quotes
+target: silver.quotes
+keys: [quote_id]
+sequence_by: updated_at
+columns:
+  - {target: quote_id, source: QUOTE_ID, type: bigint, nullable: false}
+  - {target: customer_id, source: CUSTOMER_ID, type: bigint, nullable: false}
+  - {target: product_id, source: PRODUCT_ID, type: bigint, nullable: false}
+  - {target: quantity, source: QUANTITY, type: int, nullable: false}
+  - {target: quoted_price, source: QUOTED_PRICE, type: "decimal(12,2)", nullable: false}
+  - {target: status, expr: "upper(STATUS)", type: string, nullable: false}
+  - {target: created_at, source: CREATED_AT, type: timestamp, nullable: false}
+  - {target: expires_at, source: EXPIRES_AT, type: timestamp}
+  - {target: updated_at, source: UPDATED_AT, type: timestamp, nullable: false}

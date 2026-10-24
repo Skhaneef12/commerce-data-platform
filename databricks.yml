@@ -1,0 +1,58 @@
+# Databricks Asset Bundle: deploys the same wheel and jobs to dev / staging / prod.
+#   databricks bundle validate -t staging
+#   databricks bundle deploy   -t staging
+#   databricks bundle run commerce_daily -t staging
+bundle:
+  name: commerce-data-platform
+
+include:
+  - databricks/resources/*.yml
+
+artifacts:
+  commerce_wheel:
+    type: whl
+    build: python -m pip wheel --no-deps -w dist .
+    path: .
+
+variables:
+  commerce_env:
+    description: Config file the jobs load (resources/config/<env>.yaml)
+    default: staging
+  lake_root:
+    description: ADLS Gen2 root of the lake (Terraform output lake_root)
+  spark_version:
+    default: 15.4.x-scala2.12          # DBR 15.4 LTS = Spark 3.5, Delta 3.2
+  node_type:
+    default: Standard_D4ds_v5
+  max_workers:
+    default: 4
+  alert_email:
+    default: data-eng-oncall@example.com
+
+targets:
+  dev:
+    mode: development                   # prefixes resources with [dev <user>], pauses schedules
+    default: true
+    workspace:
+      host: https://adb-1111111111111111.11.azuredatabricks.net
+    variables:
+      lake_root: abfss://lake@stcommercedev.dfs.core.windows.net
+
+  staging:
+    workspace:
+      host: https://adb-2222222222222222.12.azuredatabricks.net
+      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      lake_root: abfss://lake@stcommercestg.dfs.core.windows.net
+
+  prod:
+    mode: production
+    workspace:
+      host: https://adb-3333333333333333.13.azuredatabricks.net
+      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
+    run_as:
+      service_principal_name: 00000000-0000-0000-0000-000000000000   # CI/CD service principal
+    variables:
+      commerce_env: prod
+      lake_root: abfss://lake@stcommerceprd.dfs.core.windows.net
+      max_workers: 10

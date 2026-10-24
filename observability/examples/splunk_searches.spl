@@ -1,0 +1,23 @@
+`comment("Splunk searches over the platform's JSON logs (index=commerce sourcetype=_json).
+Every log line carries env, job, run_id, so these work unchanged across environments.")`
+
+`comment("1. Job runs and durations, last 7 days")`
+index=commerce msg IN ("job succeeded", "job failed")
+| eval status=if(msg=="job succeeded","success","failed")
+| stats count by job status | xyseries job status count
+
+`comment("2. Slowest jobs (p95 seconds)")`
+index=commerce msg="job succeeded" | stats perc95(seconds) as p95_s, avg(seconds) as avg_s by job | sort - p95_s
+
+`comment("3. Data quality failures with the observed values")`
+index=commerce msg="dq check" passed=false
+| table _time env table check severity pass_ratio threshold observed run_id | sort - _time
+
+`comment("4. SLO breaches")`
+index=commerce msg="sli" ok=false | timechart span=1h count by sli
+
+`comment("5. Rows written per table per day (volume trend, spot drops)")`
+index=commerce msg="rows written" | timechart span=1d sum(rows) by table
+
+`comment("6. Everything one failed run logged (paste the run_id from the alert)")`
+index=commerce run_id="<run_id>" | sort _time | table _time level job msg table rows exc

@@ -1,0 +1,14 @@
+name: order_lines
+description: Order line items (one row per product on an order).
+source: bronze.oracle_order_lines
+target: silver.order_lines
+keys: [order_line_id]
+sequence_by: updated_at
+columns:
+  - {target: order_line_id, source: ORDER_LINE_ID, type: bigint, nullable: false}
+  - {target: order_id, source: ORDER_ID, type: bigint, nullable: false}
+  - {target: product_id, source: PRODUCT_ID, type: bigint, nullable: false}
+  - {target: quantity, source: QUANTITY, type: int, nullable: false}
+  - {target: unit_price, source: UNIT_PRICE, type: "decimal(12,2)", nullable: false}
+  - {target: discount_pct, expr: "coalesce(DISCOUNT_PCT, 0)", type: "decimal(5,2)"}
+  - {target: updated_at, source: UPDATED_AT, type: timestamp, nullable: false}

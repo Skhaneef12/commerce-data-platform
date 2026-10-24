@@ -1,0 +1,7 @@
+{
+  "name": "ir-selfhosted-erp",
+  "properties": {
+    "type": "SelfHosted",
+    "description": "Self-hosted IR installed next to the on-prem Oracle ERP (Oracle isn't reachable from Azure directly)."
+  }
+}

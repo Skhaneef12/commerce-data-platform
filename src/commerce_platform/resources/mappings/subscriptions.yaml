@@ -1,0 +1,16 @@
+name: subscriptions
+description: Recurring subscriptions with monthly recurring revenue (MRR).
+source: bronze.oracle_subscriptions
+target: silver.subscriptions
+keys: [subscription_id]
+sequence_by: updated_at
+columns:
+  - {target: subscription_id, source: SUBSCRIPTION_ID, type: bigint, nullable: false}
+  - {target: customer_id, source: CUSTOMER_ID, type: bigint, nullable: false}
+  - {target: product_id, source: PRODUCT_ID, type: bigint, nullable: false}
+  - {target: plan, expr: "upper(PLAN)", type: string, nullable: false}
+  - {target: mrr, source: MRR, type: "decimal(12,2)", nullable: false, description: Monthly recurring revenue}
+  - {target: status, expr: "upper(STATUS)", type: string, nullable: false}
+  - {target: start_date, source: START_DATE, type: date, nullable: false}
+  - {target: end_date, source: END_DATE, type: date}
+  - {target: updated_at, source: UPDATED_AT, type: timestamp, nullable: false}

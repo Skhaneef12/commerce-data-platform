@@ -1,0 +1,114 @@
+# Same job modules as Airflow runs locally; here Databricks Workflows orchestrates them.
+# Secrets come from a Key Vault-backed secret scope named "commerce".
+resources:
+  jobs:
+    commerce_daily:
+      name: commerce-daily
+      max_concurrent_runs: 1
+      # Normally started by ADF right after the Oracle extract lands (adf/pipeline/...).
+      # The schedule is a paused fallback: unpause it to run without ADF.
+      schedule:
+        quartz_cron_expression: "0 0 2 * * ?"
+        timezone_id: UTC
+        pause_status: PAUSED
+      email_notifications:
+        on_failure: [ "${var.alert_email}" ]
+      health:
+        rules:
+          - metric: RUN_DURATION_SECONDS
+            op: GREATER_THAN
+            value: 10800            # warn if the daily run takes > 3h (SLO: gold by 03:00 + buffer)
+      job_clusters:
+        - job_cluster_key: etl
+          new_cluster:
+            spark_version: ${var.spark_version}
+            node_type_id: ${var.node_type}
+            autoscale: { min_workers: 1, max_workers: "${var.max_workers}" }
+            data_security_mode: SINGLE_USER
+            spark_conf:
+              spark.sql.adaptive.enabled: "true"
+              spark.sql.adaptive.skewJoin.enabled: "true"
+              spark.databricks.delta.optimizeWrite.enabled: "true"
+            spark_env_vars: &env_vars       # YAML anchor, reused by the other jobs below
+              COMMERCE_ENV: ${var.commerce_env}
+              LAKE_ROOT: ${var.lake_root}
+              ORACLE_PASSWORD: "{{secrets/commerce/oracle-password}}"
+              MONGO_URI: "{{secrets/commerce/mongo-uri}}"
+              EVENTHUBS_CONNECTION: "{{secrets/commerce/eventhubs-connection}}"
+      tasks:
+        - task_key: ingest_oracle
+          job_cluster_key: etl
+          python_wheel_task: { package_name: commerce_platform, entry_point: commerce-job, parameters: [ingest_oracle] }
+          libraries: &wheel
+            - whl: ../../dist/*.whl
+        - task_key: ingest_crm
+          job_cluster_key: etl
+          python_wheel_task: { package_name: commerce_platform, entry_point: commerce-job, parameters: [ingest_crm] }
+          libraries: *wheel
+        - task_key: build_silver
+          depends_on: [ { task_key: ingest_oracle }, { task_key: ingest_crm } ]
+          job_cluster_key: etl
+          python_wheel_task: { package_name: commerce_platform, entry_point: commerce-job, parameters: [build_silver] }
+          libraries: *wheel
+        - task_key: silver_quality_gate
+          depends_on: [ { task_key: build_silver } ]
+          job_cluster_key: etl
+          python_wheel_task: { package_name: commerce_platform, entry_point: commerce-job, parameters: [run_quality, --layer, silver] }
+          libraries: *wheel
+        - task_key: build_mdm
+          depends_on: [ { task_key: silver_quality_gate } ]
+          job_cluster_key: etl
+          python_wheel_task: { package_name: commerce_platform, entry_point: commerce-job, parameters: [build_mdm] }
+          libraries: *wheel
+        - task_key: build_gold
+          depends_on: [ { task_key: build_mdm } ]
+          job_cluster_key: etl
+          python_wheel_task: { package_name: commerce_platform, entry_point: commerce-job, parameters: [build_gold, --lookback-days, "3"] }
+          libraries: *wheel
+        - task_key: gold_quality_gate
+          depends_on: [ { task_key: build_gold } ]
+          job_cluster_key: etl
+          python_wheel_task: { package_name: commerce_platform, entry_point: commerce-job, parameters: [run_quality, --layer, gold] }
+          libraries: *wheel
+        - task_key: publish_mongo
+          depends_on: [ { task_key: gold_quality_gate } ]
+          job_cluster_key: etl
+          python_wheel_task: { package_name: commerce_platform, entry_point: commerce-job, parameters: [publish_mongo] }
+          libraries: *wheel
+        - task_key: batch_slo_check
+          depends_on: [ { task_key: publish_mongo } ]
+          job_cluster_key: etl
+          python_wheel_task: { package_name: commerce_platform, entry_point: commerce-job, parameters: [check_slos, --scope, batch] }
+          libraries: *wheel
+
+    commerce_streaming:
+      name: commerce-streaming
+      continuous: { pause_status: UNPAUSED }   # restarted automatically if it stops
+      email_notifications:
+        on_failure: [ "${var.alert_email}" ]
+      tasks:
+        - task_key: stream_events
+          new_cluster:
+            spark_version: ${var.spark_version}
+            node_type_id: ${var.node_type}
+            num_workers: 2
+            data_security_mode: SINGLE_USER
+            spark_env_vars: *env_vars
+          python_wheel_task: { package_name: commerce_platform, entry_point: commerce-job, parameters: [stream_events] }
+          libraries: *wheel
+
+    commerce_maintenance:
+      name: commerce-weekly-maintenance
+      schedule:
+        quartz_cron_expression: "0 0 5 ? * SUN"
+        timezone_id: UTC
+      tasks:
+        - task_key: optimize_tables
+          new_cluster:
+            spark_version: ${var.spark_version}
+            node_type_id: ${var.node_type}
+            num_workers: 2
+            data_security_mode: SINGLE_USER
+            spark_env_vars: *env_vars
+          python_wheel_task: { package_name: commerce_platform, entry_point: commerce-job, parameters: [optimize_tables] }
+          libraries: *wheel

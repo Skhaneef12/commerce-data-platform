@@ -1,0 +1,56 @@
+# Azure DevOps CI/CD: test once, then promote the same build through dev -> staging -> prod.
+# Approvals/checks are configured on the ADO environments (commerce-staging, commerce-prod).
+trigger:
+  branches: { include: [main] }
+pr:
+  branches: { include: [main] }
+
+variables:
+  - group: commerce-common            # AZURE_SUBSCRIPTION_ID, service connection name, etc.
+  - name: pythonVersion
+    value: "3.11"
+
+stages:
+  - stage: CI
+    jobs:
+      - job: test_and_build
+        pool: { vmImage: ubuntu-latest }
+        steps:
+          - task: UsePythonVersion@0
+            inputs: { versionSpec: $(pythonVersion) }
+          - task: JavaToolInstaller@0
+            inputs: { versionSpec: "17", jdkArchitectureOption: x64, jdkSourceOption: PreInstalled }
+          - script: |
+              pip install -e ".[dev]"
+              ruff check src tests tools orchestration
+            displayName: Lint
+          - script: pytest -q --junitxml=test-results.xml
+            displayName: Unit, Spark, Delta and end-to-end tests
+          - task: PublishTestResults@2
+            condition: always()
+            inputs: { testResultsFiles: test-results.xml }
+          - script: |
+              python tools/render_mapping_docs.py
+              git diff --exit-code docs/source-to-target-mapping.md
+            displayName: Mapping docs are up to date
+          - script: python -m pip wheel --no-deps -w dist .
+            displayName: Build wheel
+          - publish: dist
+            artifact: wheel
+
+      - job: terraform_validate
+        pool: { vmImage: ubuntu-latest }
+        steps:
+          - script: |
+              cd infra/terraform
+              terraform fmt -check -recursive
+              terraform init -backend=false
+              terraform validate
+            displayName: Terraform fmt + validate
+
+  - template: ci/azure/deploy-stage.yml
+    parameters: { env: dev, dependsOn: CI }
+  - template: ci/azure/deploy-stage.yml
+    parameters: { env: staging, dependsOn: Deploy_dev }
+  - template: ci/azure/deploy-stage.yml
+    parameters: { env: prod, dependsOn: Deploy_staging }

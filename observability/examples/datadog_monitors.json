@@ -1,0 +1,26 @@
+{
+  "_comment": "Datadog equivalents of the Prometheus SLO alerts. Metrics arrive via the Datadog Agent's OpenMetrics check scraping the Pushgateway (see datadog_openmetrics.yaml); logs via the Agent tailing JSON stdout.",
+  "monitors": [
+    {
+      "name": "[commerce] Streaming freshness SLO breach",
+      "type": "query alert",
+      "query": "max(last_5m):max:commerce.freshness_lag_minutes{*} by {table} > 60",
+      "message": "{{table.name}} is {{value}} min behind (SLO 60). Runbook: docs/runbooks/slo-breach.md @pagerduty-data-eng",
+      "options": {"thresholds": {"critical": 60, "warning": 45}, "notify_no_data": true, "no_data_timeframe": 30}
+    },
+    {
+      "name": "[commerce] Blocking data quality check failed",
+      "type": "query alert",
+      "query": "min(last_5m):min:commerce.dq_check_passed{severity:error} by {table,check} < 1",
+      "message": "DQ gate failed on {{table.name}} / {{check.name}}. Runbook: docs/runbooks/data-quality-failure.md @slack-data-eng",
+      "options": {"thresholds": {"critical": 1}}
+    },
+    {
+      "name": "[commerce] Job failed (log-based)",
+      "type": "log alert",
+      "query": "logs(\"service:commerce @msg:\\\"job failed\\\"\").index(\"*\").rollup(\"count\").by(\"@job\").last(\"15m\") > 0",
+      "message": "{{@job.name}} failed. Search logs by @run_id. Runbook: docs/runbooks/pipeline-failure.md",
+      "options": {"thresholds": {"critical": 0}}
+    }
+  ]
+}

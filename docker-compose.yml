@@ -1,0 +1,135 @@
+# Local commerce data platform.
+#   make up        build images and start everything (needs ~10 GB RAM for Docker)
+#   make seed      create + load the Oracle source and a CRM file
+#   make produce   stream clickstream / order events into Kafka
+# UIs: Airflow http://localhost:8080 | Grafana http://localhost:3000 | Prometheus http://localhost:9090
+
+x-platform-env: &platform-env
+  COMMERCE_ENV: docker
+  ORACLE_PASSWORD: ${ORACLE_PASSWORD:-Commerce_Local_123}
+  MONGO_URI: ${MONGO_URI:-mongodb://mongodb:27017}
+  TZ: UTC
+
+services:
+  # ---------------------------------------------------------------- sources
+  oracle:
+    image: gvenzl/oracle-free:23-slim
+    environment:
+      ORACLE_PASSWORD: ${ORACLE_PASSWORD:-Commerce_Local_123}
+      APP_USER: commerce
+      APP_USER_PASSWORD: ${ORACLE_PASSWORD:-Commerce_Local_123}
+    ports: ["1521:1521"]
+    volumes: [oracle-data:/opt/oracle/oradata]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 60s
+
+  kafka:
+    image: apache/kafka:3.8.0
+    ports: ["29092:29092"]
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,PLAINTEXT_HOST://:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list"]
+      interval: 10s
+      retries: 10
+
+  kafka-init:
+    image: apache/kafka:3.8.0
+    depends_on: {kafka: {condition: service_healthy}}
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      "for t in clickstream.events order.events; do
+         /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists
+           --topic $$t --partitions 3 --replication-factor 1; done"
+    restart: "no"
+
+  # ---------------------------------------------------------------- serving
+  mongodb:
+    image: mongo:7.0
+    ports: ["27017:27017"]
+    volumes: [mongo-data:/data/db]
+
+  # ---------------------------------------------------------------- processing
+  streaming:
+    build: {context: ., dockerfile: docker/platform.Dockerfile}
+    image: commerce-platform:local
+    command: ["stream_events"]
+    user: "50000:0"   # same uid as Airflow, so both can write the shared lake volume
+    environment: *platform-env
+    depends_on:
+      kafka-init: {condition: service_completed_successfully}
+      pushgateway: {condition: service_started}
+    volumes: [lake:/lake, ivy:/opt/ivy]
+    restart: on-failure
+
+  airflow:
+    build: {context: ., dockerfile: docker/airflow.Dockerfile}
+    image: commerce-airflow:local
+    command: standalone   # dev mode: webserver + scheduler; admin password in `docker compose logs airflow`
+    ports: ["8080:8080"]
+    environment:
+      <<: *platform-env
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+    volumes:
+      - ./orchestration/dags:/opt/airflow/dags
+      - lake:/lake
+      - ivy:/opt/ivy
+    depends_on:
+      oracle: {condition: service_healthy}
+      mongodb: {condition: service_started}
+
+  # One-off jobs:  docker compose run --rm tools seed_oracle
+  tools:
+    image: commerce-platform:local
+    profiles: ["tools"]
+    user: "50000:0"
+    environment: *platform-env
+    volumes: [lake:/lake, ivy:/opt/ivy]
+
+  # ---------------------------------------------------------------- observability
+  pushgateway:
+    image: prom/pushgateway:v1.9.0
+    ports: ["9091:9091"]
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    ports: ["9090:9090"]
+    volumes:
+      - ./observability/prometheus:/etc/prometheus:ro
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=15d"]
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    ports: ["3000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on: [prometheus]
+
+volumes:
+  lake:
+  ivy:
+  oracle-data:
+  mongo-data:

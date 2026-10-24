@@ -1,0 +1,10 @@
+{
+  "name": "ls_adls_lake",
+  "properties": {
+    "type": "AzureBlobFS",
+    "description": "ADLS Gen2 lake. Auth = ADF managed identity (Storage Blob Data Contributor via Terraform).",
+    "typeProperties": {
+      "url": "https://stcommercestg.dfs.core.windows.net/"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+# Gold quality gate: guards the tables BI and the customer-360 API read.
+- table: gold.dim_customer
+  checks:
+    - {type: unique, columns: [customer_sk]}
+    - {type: not_null, column: valid_from}
+- table: gold.fact_order_lines
+  checks:
+    - {type: unique, columns: [order_line_id]}
+    - {type: not_null, column: master_customer_id, threshold: 0.999, name: fact_customer_resolved}
+    - {type: not_null, column: customer_sk, threshold: 0.999, name: fact_customer_version_found}
+    - {type: not_null, column: product_sk}
+    - {type: range, column: net_amount, min: 0}
+    - {type: referential, column: customer_sk, ref_table: gold.dim_customer, ref_column: customer_sk, threshold: 0.999}
+- table: gold.agg_daily_revenue
+  checks:
+    - {type: range, column: net_revenue_usd, min: 0}
+    - {type: row_count, min: 1}
+- table: gold.customer_360
+  checks:
+    - {type: unique, columns: [master_customer_id]}
+    - {type: range, column: lifetime_revenue_usd, min: 0}

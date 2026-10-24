@@ -1,0 +1,29 @@
+{
+  "name": "ds_landing_parquet",
+  "properties": {
+    "type": "Parquet",
+    "linkedServiceName": {
+      "referenceName": "ls_adls_lake",
+      "type": "LinkedServiceReference"
+    },
+    "parameters": {
+      "table": {
+        "type": "string"
+      },
+      "run_date": {
+        "type": "string"
+      }
+    },
+    "typeProperties": {
+      "location": {
+        "type": "AzureBlobFSLocation",
+        "fileSystem": "lake",
+        "folderPath": {
+          "value": "landing/oracle/@{dataset().table}/@{dataset().run_date}",
+          "type": "Expression"
+        }
+      },
+      "compressionCodec": "snappy"
+    }
+  }
+}

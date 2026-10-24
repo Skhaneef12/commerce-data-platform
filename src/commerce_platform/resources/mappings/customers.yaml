@@ -1,0 +1,16 @@
+name: customers
+description: Customer accounts from the ERP (system of record for billing). Input to MDM.
+source: bronze.oracle_customers
+target: silver.customers
+keys: [customer_id]
+sequence_by: updated_at
+columns:
+  - {target: customer_id, source: CUSTOMER_ID, type: bigint, nullable: false, description: ERP customer number}
+  - {target: first_name, expr: "initcap(trim(FIRST_NAME))", type: string}
+  - {target: last_name, expr: "initcap(trim(LAST_NAME))", type: string}
+  - {target: email, expr: "lower(trim(EMAIL))", type: string, description: Lower-cased and trimmed}
+  - {target: phone, source: PHONE, type: string, description: As entered; normalized in MDM}
+  - {target: country_code, expr: "upper(COUNTRY_CODE)", type: string}
+  - {target: segment, expr: "upper(SEGMENT)", type: string}
+  - {target: created_at, source: CREATED_AT, type: timestamp, nullable: false}
+  - {target: updated_at, source: UPDATED_AT, type: timestamp, nullable: false}

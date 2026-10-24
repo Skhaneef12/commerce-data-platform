@@ -1,0 +1,14 @@
+name: products
+description: Product catalog.
+source: bronze.oracle_products
+target: silver.products
+keys: [product_id]
+sequence_by: updated_at
+columns:
+  - {target: product_id, source: PRODUCT_ID, type: bigint, nullable: false}
+  - {target: sku, expr: "upper(trim(SKU))", type: string, nullable: false}
+  - {target: product_name, expr: "trim(PRODUCT_NAME)", type: string, nullable: false}
+  - {target: category, source: CATEGORY, type: string}
+  - {target: list_price, source: LIST_PRICE, type: "decimal(12,2)"}
+  - {target: is_active, expr: "IS_ACTIVE = 1", type: boolean}
+  - {target: updated_at, source: UPDATED_AT, type: timestamp, nullable: false}

@@ -1,0 +1,36 @@
+# Azure staging: Databricks job clusters, ADLS Gen2, sources landed by Azure Data Factory.
+# Secrets come from a Databricks secret scope backed by Key Vault (see databricks/resources/jobs.yml).
+env: staging
+lake_root: abfss://lake@stcommercestg.dfs.core.windows.net
+oracle:
+  host: oracle-erp.internal.example.com
+  port: 1521
+  service: ERPSTG
+  user: commerce_ro
+  password_env: ORACLE_PASSWORD
+  schema: COMMERCE
+  ingest_mode: landing      # ADF copies Oracle -> ADLS landing/; Databricks reads Parquet
+kafka:
+  bootstrap: evhns-commerce-stg.servicebus.windows.net:9093
+  clicks_topic: clickstream.events
+  order_events_topic: order.events
+  max_offsets_per_trigger: 200000
+  eventhubs_connection_env: EVENTHUBS_CONNECTION   # Event Hubs Kafka endpoint uses SASL_SSL
+mongo:
+  enabled: true
+  uri_env: MONGO_URI
+  database: commerce
+metrics:
+  enabled: false            # Azure Monitor / Log Analytics instead of Pushgateway
+  pushgateway: ""
+spark:
+  master: ""                # provided by the Databricks cluster
+  shuffle_partitions: 64
+slo:
+  streaming_freshness_minutes: 60
+  gold_freshness_hours: 26
+  min_daily_orders: 500
+streaming:
+  session_gap: 30 minutes
+  watermark: 10 minutes
+  trigger_interval: 1 minute

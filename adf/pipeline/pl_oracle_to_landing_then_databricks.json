@@ -1,0 +1,125 @@
+{
+  "name": "pl_oracle_to_landing_then_databricks",
+  "properties": {
+    "description": "Extract one day of changed rows from the on-prem Oracle ERP into ADLS landing (Parquet), then trigger the Databricks daily job, which reads landing/ (ingest_mode=landing).",
+    "parameters": {
+      "run_date": {
+        "type": "string"
+      },
+      "tables": {
+        "type": "array",
+        "defaultValue": [
+          "customers",
+          "products",
+          "price_list",
+          "orders",
+          "order_lines",
+          "quotes",
+          "subscriptions"
+        ]
+      },
+      "databricks_host": {
+        "type": "string",
+        "defaultValue": "https://adb-2222222222222222.12.azuredatabricks.net"
+      },
+      "databricks_job_id": {
+        "type": "string"
+      }
+    },
+    "activities": [
+      {
+        "name": "foreach_table",
+        "type": "ForEach",
+        "typeProperties": {
+          "items": {
+            "value": "@pipeline().parameters.tables",
+            "type": "Expression"
+          },
+          "isSequential": false,
+          "batchCount": 4,
+          "activities": [
+            {
+              "name": "copy_oracle_table",
+              "type": "Copy",
+              "policy": {
+                "timeout": "0.02:00:00",
+                "retry": 2,
+                "retryIntervalInSeconds": 120
+              },
+              "typeProperties": {
+                "source": {
+                  "type": "OracleSource",
+                  "oracleReaderQuery": {
+                    "type": "Expression",
+                    "value": "SELECT * FROM COMMERCE.@{item()} WHERE UPDATED_AT >= DATE '@{pipeline().parameters.run_date}' AND UPDATED_AT < DATE '@{pipeline().parameters.run_date}' + 1"
+                  },
+                  "partitionOption": "None"
+                },
+                "sink": {
+                  "type": "ParquetSink",
+                  "storeSettings": {
+                    "type": "AzureBlobFSWriteSettings",
+                    "copyBehavior": "FlattenHierarchy"
+                  }
+                },
+                "enableStaging": false
+              },
+              "inputs": [
+                {
+                  "referenceName": "ds_oracle_query",
+                  "type": "DatasetReference"
+                }
+              ],
+              "outputs": [
+                {
+                  "referenceName": "ds_landing_parquet",
+                  "type": "DatasetReference",
+                  "parameters": {
+                    "table": "@item()",
+                    "run_date": "@pipeline().parameters.run_date"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "name": "run_databricks_daily_job",
+        "type": "WebActivity",
+        "dependsOn": [
+          {
+            "activity": "foreach_table",
+            "dependencyConditions": [
+              "Succeeded"
+            ]
+          }
+        ],
+        "policy": {
+          "timeout": "0.00:10:00",
+          "retry": 2,
+          "retryIntervalInSeconds": 60
+        },
+        "typeProperties": {
+          "method": "POST",
+          "url": {
+            "value": "@{pipeline().parameters.databricks_host}/api/2.1/jobs/run-now",
+            "type": "Expression"
+          },
+          "body": {
+            "value": "@json(concat('{\"job_id\": ', pipeline().parameters.databricks_job_id, '}'))",
+            "type": "Expression"
+          },
+          "authentication": {
+            "type": "MSI",
+            "resource": "2ff814a6-3304-4ab8-85cb-cd0e6f879c1d"
+          }
+        }
+      }
+    ],
+    "annotations": [
+      "commerce",
+      "ingestion"
+    ]
+  }
+}

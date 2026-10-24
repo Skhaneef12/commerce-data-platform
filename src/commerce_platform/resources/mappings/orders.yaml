@@ -1,0 +1,16 @@
+name: orders
+description: Sales order headers.
+source: bronze.oracle_orders
+target: silver.orders
+keys: [order_id]
+sequence_by: updated_at
+partition_by: [order_date]
+columns:
+  - {target: order_id, source: ORDER_ID, type: bigint, nullable: false, description: ERP order number}
+  - {target: customer_id, source: CUSTOMER_ID, type: bigint, nullable: false, description: ERP customer number (mapped to master id in gold)}
+  - {target: order_ts, source: ORDER_TS, type: timestamp, nullable: false}
+  - {target: order_date, expr: "to_date(ORDER_TS)", type: date, nullable: false, description: Partition column (UTC)}
+  - {target: status, expr: "upper(trim(STATUS))", type: string, nullable: false}
+  - {target: currency, expr: "upper(CURRENCY)", type: string, nullable: false}
+  - {target: channel, expr: "coalesce(upper(CHANNEL), 'UNKNOWN')", type: string}
+  - {target: updated_at, source: UPDATED_AT, type: timestamp, nullable: false}

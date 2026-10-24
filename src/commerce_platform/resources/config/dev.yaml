@@ -1,0 +1,35 @@
+# Local development: run jobs from your laptop against the Docker services.
+env: dev
+lake_root: ./lake
+oracle:
+  host: localhost
+  port: 1521
+  service: FREEPDB1
+  user: commerce
+  password_env: ORACLE_PASSWORD
+  schema: COMMERCE
+  ingest_mode: jdbc
+  fetch_size: 10000
+kafka:
+  bootstrap: localhost:29092
+  clicks_topic: clickstream.events
+  order_events_topic: order.events
+  max_offsets_per_trigger: 50000
+mongo:
+  enabled: true
+  uri_env: MONGO_URI
+  database: commerce
+metrics:
+  enabled: true
+  pushgateway: localhost:9091
+spark:
+  master: local[*]
+  shuffle_partitions: 8
+slo:
+  streaming_freshness_minutes: 60
+  gold_freshness_hours: 26
+  min_daily_orders: 20
+streaming:
+  session_gap: 30 minutes
+  watermark: 10 minutes
+  trigger_interval: 30 seconds

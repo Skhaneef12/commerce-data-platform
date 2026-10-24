@@ -1,0 +1,16 @@
+name: crm_customers
+description: Contacts from the CRM export (marketing system). Overlaps the ERP with messier data. Input to MDM.
+source: bronze.crm_customers
+target: silver.crm_customers
+keys: [crm_id]
+sequence_by: last_modified
+columns:
+  - {target: crm_id, expr: "upper(trim(crm_id))", type: string, nullable: false, description: CRM contact id}
+  - {target: first_name, expr: "initcap(trim(first_name))", type: string}
+  - {target: last_name, expr: "initcap(trim(last_name))", type: string}
+  - {target: email, expr: "nullif(lower(trim(email)), '')", type: string}
+  - {target: phone, source: phone, type: string}
+  - {target: country_code, expr: "upper(trim(country))", type: string}
+  - {target: lead_source, expr: "lower(lead_source)", type: string}
+  - {target: last_modified, source: last_modified, type: timestamp, nullable: false}
+  - {target: source_file, source: _source_file, type: string, description: Landing file the row came from}

@@ -1,0 +1,14 @@
+name: price_list
+description: Price list per product and currency with validity ranges.
+source: bronze.oracle_price_list
+target: silver.price_list
+keys: [price_id]
+sequence_by: updated_at
+columns:
+  - {target: price_id, source: PRICE_ID, type: bigint, nullable: false}
+  - {target: product_id, source: PRODUCT_ID, type: bigint, nullable: false}
+  - {target: currency, expr: "upper(CURRENCY)", type: string, nullable: false}
+  - {target: unit_price, source: UNIT_PRICE, type: "decimal(12,2)", nullable: false}
+  - {target: valid_from, source: VALID_FROM, type: date, nullable: false}
+  - {target: valid_to, expr: "coalesce(cast(VALID_TO as date), date'9999-12-31')", type: date, description: Open-ended ranges become 9999-12-31}
+  - {target: updated_at, source: UPDATED_AT, type: timestamp, nullable: false}

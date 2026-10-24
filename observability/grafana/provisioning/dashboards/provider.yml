@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: commerce
+    folder: Commerce Data Platform
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

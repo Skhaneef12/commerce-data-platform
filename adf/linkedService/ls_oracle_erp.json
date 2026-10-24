@@ -1,0 +1,21 @@
+{
+  "name": "ls_oracle_erp",
+  "properties": {
+    "type": "Oracle",
+    "connectVia": {
+      "referenceName": "ir-selfhosted-erp",
+      "type": "IntegrationRuntimeReference"
+    },
+    "typeProperties": {
+      "connectionString": "host=oracle-erp.internal.example.com;port=1521;serviceName=ERPSTG;user id=commerce_ro",
+      "password": {
+        "type": "AzureKeyVaultSecret",
+        "store": {
+          "referenceName": "ls_keyvault",
+          "type": "LinkedServiceReference"
+        },
+        "secretName": "oracle-password"
+      }
+    }
+  }
+}

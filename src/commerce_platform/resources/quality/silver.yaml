@@ -1,0 +1,44 @@
+# Silver quality gate. severity=error blocks the pipeline; warn is recorded and alerted.
+# threshold = minimum share of rows that must pass (default 1.0 = every row).
+- table: silver.orders
+  checks:
+    - {type: not_null, column: order_id}
+    - {type: unique, columns: [order_id]}
+    - {type: not_null, column: customer_id}
+    - {type: accepted_values, column: status, values: [CREATED, PAID, SHIPPED, DELIVERED, CANCELLED], threshold: 0.99}
+    - {type: accepted_values, column: currency, values: [USD, EUR]}
+    - {type: referential, column: customer_id, ref_table: silver.customers, ref_column: customer_id, threshold: 0.999}
+    - {type: row_count, min: 1}
+    - {type: volume_anomaly, max_deviation_pct: 60, severity: warn}
+- table: silver.order_lines
+  checks:
+    - {type: unique, columns: [order_line_id]}
+    - {type: range, column: quantity, min: 1, max: 1000}
+    - {type: range, column: unit_price, min: 0, max: 100000}
+    - {type: range, column: discount_pct, min: 0, max: 60, threshold: 0.999}
+    - {type: referential, column: order_id, ref_table: silver.orders, ref_column: order_id, threshold: 0.995}
+    - {type: referential, column: product_id, ref_table: silver.products, ref_column: product_id}
+- table: silver.customers
+  checks:
+    - {type: unique, columns: [customer_id]}
+    - {type: regex, column: email, pattern: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", threshold: 0.98, severity: warn}
+    - {type: not_null, column: country_code, threshold: 0.99}
+    - {type: freshness, column: updated_at, max_age_hours: 720, severity: warn}
+- table: silver.crm_customers
+  checks:
+    - {type: unique, columns: [crm_id]}
+    - {type: not_null, column: email, threshold: 0.7, severity: warn, name: crm_email_coverage}
+- table: silver.products
+  checks:
+    - {type: unique, columns: [product_id]}
+    - {type: unique, columns: [sku]}
+    - {type: range, column: list_price, min: 0}
+- table: silver.subscriptions
+  checks:
+    - {type: unique, columns: [subscription_id]}
+    - {type: range, column: mrr, min: 0}
+    - {type: accepted_values, column: status, values: [ACTIVE, CANCELLED, PAUSED]}
+- table: silver.customer_master
+  checks:
+    - {type: unique, columns: [master_customer_id]}
+    - {type: unique, columns: [email], threshold: 0.99, severity: warn, name: golden_email_unique}
