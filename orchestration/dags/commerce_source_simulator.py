@@ -18,6 +18,7 @@ with DAG(
     start_date=datetime(2026, 10, 1),
     schedule="30 1 * * *",
     catchup=False,
+    max_active_runs=1,  # overlapping runs would apply the same source changes twice
     is_paused_upon_creation=True,
     default_args={**DEFAULT_ARGS, "retries": 1},
     tags=["commerce", "demo"],
